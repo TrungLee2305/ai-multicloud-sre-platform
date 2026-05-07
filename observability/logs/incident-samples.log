@@ -1,0 +1,11 @@
+2026-01-07T03:41:22Z ERROR [api-service] connection pool exhausted: max=50 active=50 waiting=120
+2026-01-07T03:41:23Z ERROR [api-service] dial tcp db-primary:5432: i/o timeout
+2026-01-07T03:41:24Z FATAL [api-service] unable to acquire DB connection after 5s
+2026-01-07T03:41:25Z WARN  [api-service] circuit breaker OPEN for db-primary
+2026-01-07T03:41:30Z ERROR [api-service] GET /api/checkout 503 5001ms
+2026-01-07T14:22:55Z INFO  [worker-service] calling /export endpoint (loop iteration 1)
+2026-01-07T14:22:55Z INFO  [worker-service] calling /export endpoint (loop iteration 2)
+2026-01-07T14:22:56Z INFO  [worker-service] calling /export endpoint (loop iteration 3)
+2026-01-07T14:23:01Z WARN  [api-service] CPU throttling detected: 85% throttled
+2026-01-07T14:23:15Z INFO  [api-service] GET /export 200 3421ms
+2026-01-07T14:23:16Z INFO  [api-service] GET /export 200 3887ms

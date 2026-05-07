@@ -1,0 +1,85 @@
+groups:
+  - name: sre-platform.availability
+    interval: 30s
+    rules:
+      - alert: PodCrashLooping
+        expr: rate(kube_pod_container_status_restarts_total[5m]) * 60 * 5 > 5
+        for: 5m
+        labels:
+          severity: critical
+          team: sre
+        annotations:
+          summary: "Pod {{ $labels.pod }} crash looping in {{ $labels.namespace }}"
+          description: "Restarted {{ $value | humanize }} times in 5m. Trigger AI triage."
+          runbook: "docs/runbook.md#pod-crash-looping"
+
+      - alert: DeploymentReplicasMismatch
+        expr: |
+          kube_deployment_spec_replicas != kube_deployment_status_ready_replicas
+        for: 5m
+        labels:
+          severity: warning
+          team: sre
+        annotations:
+          summary: "Deployment {{ $labels.deployment }} has {{ $value }} unavailable replicas"
+
+      - alert: NodeNotReady
+        expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Node {{ $labels.node }} not ready"
+
+  - name: sre-platform.performance
+    interval: 60s
+    rules:
+      - alert: HighCPUThrottling
+        expr: |
+          rate(container_cpu_cfs_throttled_seconds_total[5m])
+          / rate(container_cpu_cfs_periods_total[5m]) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+          team: sre
+        annotations:
+          summary: "CPU throttling >80% for {{ $labels.container }} in {{ $labels.namespace }}"
+
+      - alert: HighMemoryUsage
+        expr: |
+          container_memory_working_set_bytes
+          / kube_pod_container_resource_limits{resource="memory"} > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          team: sre
+        annotations:
+          summary: "Memory at {{ $value | humanizePercentage }} for {{ $labels.container }}"
+
+      - alert: HighErrorRate
+        expr: |
+          rate(http_requests_total{status=~"5.."}[5m])
+          / rate(http_requests_total[5m]) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          team: sre
+        annotations:
+          summary: "Error rate {{ $value | humanizePercentage }} for {{ $labels.service }}"
+
+  - name: sre-platform.cost
+    interval: 300s
+    rules:
+      - alert: UnderutilizedWorkload
+        expr: |
+          avg_over_time(
+            rate(container_cpu_usage_seconds_total[5m])[1h:]
+          )
+          / kube_pod_container_resource_requests{resource="cpu"} < 0.1
+        for: 1h
+        labels:
+          severity: info
+          team: finops
+        annotations:
+          summary: "{{ $labels.container }} CPU utilization <10% for 1h — cost optimization candidate"

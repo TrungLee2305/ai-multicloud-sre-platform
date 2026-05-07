@@ -1,0 +1,75 @@
+name: Deploy to Kubernetes
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "kubernetes/**"
+      - "src/**"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      image-tag: ${{ steps.meta.outputs.tags }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha,prefix=,suffix=,format=short
+      - uses: docker/build-push-action@v5
+        with:
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+
+  deploy-staging:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v3
+      - name: Deploy to staging
+        run: |
+          kubectl set image deployment/api-service \
+            api-service=${{ needs.build.outputs.image-tag }} \
+            -n staging
+          kubectl rollout status deployment/api-service -n staging --timeout=5m
+
+  ai-gate:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: AI Deployment Health Check
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          KUBECONFIG: ${{ secrets.KUBECONFIG_STAGING }}
+        run: |
+          python3 ai-agents/incident-triage-agent/pipeline.py \
+            --namespace staging \
+            --alert-name deployment-verification \
+            --prometheus-url ${{ secrets.PROMETHEUS_URL }}
+
+  deploy-production:
+    needs: ai-gate
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v3
+      - name: Deploy to production
+        run: |
+          kubectl set image deployment/api-service \
+            api-service=${{ needs.build.outputs.image-tag }} \
+            -n production
+          kubectl rollout status deployment/api-service -n production --timeout=10m
+      - name: Notify on failure
+        if: failure()
+        run: |
+          curl -X POST ${{ secrets.PAGERDUTY_WEBHOOK }} \
+            -H "Content-Type: application/json" \
+            -d '{"event_type":"trigger","service_key":"${{ secrets.PAGERDUTY_KEY }}","description":"Production deployment failed"}'

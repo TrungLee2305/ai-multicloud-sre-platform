@@ -1,0 +1,76 @@
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    retentionSize: "50GB"
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 100Gi
+    additionalScrapeConfigs:
+      - job_name: "ai-sre-agents"
+        static_configs:
+          - targets: ["sre-agent.sre-platform.svc:8080"]
+    externalLabels:
+      cluster: "CLUSTER_NAME"
+      cloud: "CLOUD_PROVIDER"
+
+  additionalPrometheusRulesMap:
+    sre-platform:
+      groups:
+        - name: ai-agent-performance
+          rules:
+            - record: sre_agent_triage_latency_p95
+              expr: histogram_quantile(0.95, rate(sre_agent_duration_seconds_bucket{agent="triage"}[5m]))
+            - alert: AgentHighLatency
+              expr: sre_agent_triage_latency_p95 > 30
+              for: 5m
+              labels:
+                severity: warning
+              annotations:
+                summary: "AI triage agent p95 latency >30s"
+
+alertmanager:
+  config:
+    route:
+      group_by: ["namespace", "alertname"]
+      group_wait: 10s
+      group_interval: 5m
+      repeat_interval: 4h
+      receiver: "pagerduty"
+      routes:
+        - match:
+            severity: critical
+          receiver: "pagerduty"
+        - match:
+            severity: warning
+          receiver: "slack"
+    receivers:
+      - name: "pagerduty"
+        pagerduty_configs:
+          - routing_key: "PAGERDUTY_ROUTING_KEY"
+      - name: "slack"
+        slack_configs:
+          - api_url: "SLACK_WEBHOOK_URL"
+            channel: "#sre-alerts"
+
+grafana:
+  enabled: true
+  adminPassword: "CHANGE_ME"
+  datasources:
+    datasources.yaml:
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          type: prometheus
+          url: http://prometheus-operated:9090
+          isDefault: true
+        - name: Loki
+          type: loki
+          url: http://loki.observability.svc:3100
+        - name: Tempo
+          type: tempo
+          url: http://tempo.observability.svc:3100

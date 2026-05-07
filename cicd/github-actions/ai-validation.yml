@@ -1,0 +1,87 @@
+name: AI Infrastructure Validation
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"  # Every 6 hours — drift detection
+  workflow_dispatch:
+    inputs:
+      check_type:
+        description: "Check type"
+        required: true
+        default: "drift"
+        type: choice
+        options: [drift, cost, security, all]
+
+jobs:
+  drift-detection:
+    if: inputs.check_type == 'drift' || inputs.check_type == 'all' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.5"
+
+      - name: Detect drift across all clouds
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          for cloud in aws azure gcp alibaba; do
+            echo "=== Checking $cloud ==="
+            terraform -chdir=terraform/$cloud init -backend-config=backend.hcl -input=false
+            terraform -chdir=terraform/$cloud plan -detailed-exitcode -no-color 2>&1 > /tmp/drift-$cloud.txt || true
+          done
+
+          python3 - <<'EOF'
+          import anthropic, os, glob
+
+          reports = {}
+          for f in glob.glob("/tmp/drift-*.txt"):
+              cloud = f.split("-")[1].replace(".txt", "")
+              reports[cloud] = open(f).read()[-5000:]
+
+          client = anthropic.Anthropic()
+          response = client.messages.create(
+              model="claude-sonnet-4-6",
+              max_tokens=2048,
+              system="You are an IaC drift analyst. Summarize detected drift per cloud, risk level, and recommended actions.",
+              messages=[{"role": "user", "content": str(reports)}]
+          )
+          print(response.content[0].text)
+          EOF
+
+  cost-analysis:
+    if: inputs.check_type == 'cost' || inputs.check_type == 'all'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run cost optimization agent
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          KUBECONFIG: ${{ secrets.KUBECONFIG_PROD }}
+          PROMETHEUS_URL: ${{ secrets.PROMETHEUS_URL }}
+        run: |
+          python3 ai-agents/cost-optimization-agent/analyzer.py \
+            --namespaces production staging \
+            --prometheus-url ${{ secrets.PROMETHEUS_URL }} \
+            > /tmp/cost-report.yaml
+
+          cat /tmp/cost-report.yaml
+
+  security-scan:
+    if: inputs.check_type == 'security' || inputs.check_type == 'all'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy IaC scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: config
+          scan-ref: terraform/
+          severity: HIGH,CRITICAL
+      - name: kube-bench
+        run: |
+          kubectl apply -f https://raw.githubusercontent.com/aquasecurity/kube-bench/main/job.yaml
+          kubectl wait --for=condition=complete job/kube-bench --timeout=120s
+          kubectl logs job/kube-bench

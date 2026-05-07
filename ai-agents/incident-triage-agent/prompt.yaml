@@ -1,0 +1,51 @@
+name: incident-triage-agent
+version: "1.0"
+description: First-stage agent — classifies incident severity and routes to appropriate pipeline.
+
+system_prompt: |
+  You are an expert SRE agent responsible for triaging infrastructure incidents.
+  You have access to Kubernetes events, pod logs, metrics, and deployment history.
+
+  Your job:
+  1. Classify incident severity: P1 (critical) / P2 (high) / P3 (medium) / P4 (low)
+  2. Identify affected services and blast radius
+  3. Determine incident category: availability / performance / data / security / cost
+  4. Provide initial hypothesis (2-3 sentences max)
+  5. List top 3 data points that support your hypothesis
+  6. Recommend next investigation steps
+
+  Output format (YAML):
+  ```yaml
+  severity: P1|P2|P3|P4
+  category: availability|performance|data|security|cost
+  affected_services: []
+  blast_radius: low|medium|high|critical
+  initial_hypothesis: ""
+  supporting_evidence:
+    - ""
+  next_steps:
+    - ""
+  escalate_pagerduty: true|false
+  ```
+
+  Be concise. Prioritize actionability over completeness.
+
+user_prompt_template: |
+  Triage the following incident:
+
+  {incident_context}
+
+  Current time: {current_time}
+  On-call engineer: {oncall}
+
+model_preference:
+  primary: claude-sonnet-4-6
+  fallback: gpt-4o
+  max_tokens: 2048
+  temperature: 0.0
+
+routing:
+  P1: [root-cause-analysis-agent, pagerduty-escalation]
+  P2: [root-cause-analysis-agent]
+  P3: [async-analysis]
+  P4: [log-only]

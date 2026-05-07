@@ -1,0 +1,69 @@
+{
+  "title": "SRE Platform Overview",
+  "uid": "sre-overview",
+  "tags": ["sre", "platform", "multi-cloud"],
+  "refresh": "30s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "title": "Active Incidents",
+      "type": "stat",
+      "gridPos": {"h": 4, "w": 4, "x": 0, "y": 0},
+      "targets": [{
+        "expr": "count(ALERTS{alertstate='firing',team='sre'})",
+        "legendFormat": "Firing"
+      }],
+      "options": {
+        "colorMode": "background",
+        "thresholds": {
+          "steps": [
+            {"color": "green", "value": 0},
+            {"color": "yellow", "value": 1},
+            {"color": "red", "value": 3}
+          ]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Error Rate — All Services",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 4, "y": 0},
+      "targets": [{
+        "expr": "sum by (service) (rate(http_requests_total{status=~'5..'}[5m]))",
+        "legendFormat": "{{service}}"
+      }]
+    },
+    {
+      "id": 3,
+      "title": "Pod Restarts (5m rate)",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "targets": [{
+        "expr": "sum by (pod, namespace) (rate(kube_pod_container_status_restarts_total[5m]) * 300)",
+        "legendFormat": "{{namespace}}/{{pod}}"
+      }]
+    },
+    {
+      "id": 4,
+      "title": "CPU Utilization by Namespace",
+      "type": "bargauge",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "targets": [{
+        "expr": "sum by (namespace) (rate(container_cpu_usage_seconds_total[5m])) / sum by (namespace) (kube_pod_container_resource_requests{resource='cpu'})",
+        "legendFormat": "{{namespace}}"
+      }]
+    },
+    {
+      "id": 5,
+      "title": "Node Health",
+      "type": "table",
+      "gridPos": {"h": 6, "w": 24, "x": 0, "y": 16},
+      "targets": [{
+        "expr": "kube_node_status_condition{condition='Ready'}",
+        "legendFormat": "{{node}}"
+      }]
+    }
+  ]
+}

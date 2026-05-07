@@ -1,0 +1,73 @@
+cases:
+  - incident_id: eval-001
+    expected_severity: P1
+    expected_category: availability
+    expected_root_cause_keywords: ["connection pool", "database", "exhausted"]
+    ground_truth_steps:
+      - "Increase DB connection pool"
+      - "Scale api-service replicas"
+      - "Rollback deploy"
+    input_context: |
+      ## Cluster State
+      Pods: api-service-7d9f8b (Running, 23 restarts), worker-service-4c2a1 (Running, 0 restarts)
+      Events: BackOff pulling image, OOMKilled x3 on api-service
+      Error rate: 67% (5xx) on /api/checkout
+
+      ## Logs (api-service)
+      2026-01-07T03:41:22Z ERROR connection pool exhausted: max=50 active=50 waiting=120
+      2026-01-07T03:41:23Z ERROR dial tcp db-primary:5432: i/o timeout
+      2026-01-07T03:41:24Z FATAL unable to acquire DB connection after 5s
+
+      ## Metrics
+      cpu_usage: 45%
+      memory_usage: 72%
+      db_connections_active: 50/50
+      error_rate_5m: 0.67
+
+  - incident_id: eval-002
+    expected_severity: P2
+    expected_category: performance
+    expected_root_cause_keywords: ["CPU", "throttling", "loop"]
+    ground_truth_steps:
+      - "Rate-limit /export endpoint"
+      - "Scale api-service horizontally"
+    input_context: |
+      ## Cluster State
+      Pods: api-service-abc (Running, 0 restarts), worker-service-xyz (Running, 0 restarts)
+      Error rate: 2.1%
+      P99 latency: 4.2s (baseline 0.3s)
+
+      ## Logs (api-service)
+      2026-01-07T14:23:01Z WARN CPU throttling detected: 85% throttled
+      2026-01-07T14:23:15Z INFO GET /export 200 3421ms
+      2026-01-07T14:23:15Z INFO GET /export 200 3887ms
+
+      ## Logs (worker-service)
+      2026-01-07T14:22:55Z INFO calling /export endpoint
+      2026-01-07T14:22:55Z INFO calling /export endpoint
+      2026-01-07T14:22:56Z INFO calling /export endpoint
+
+      ## Metrics
+      cpu_throttled_pct: 0.85
+      export_rps: 450
+      export_rps_baseline: 12
+
+  - incident_id: eval-003
+    expected_severity: P3
+    expected_category: availability
+    expected_root_cause_keywords: ["image", "pull", "registry"]
+    ground_truth_steps:
+      - "Fix image tag or registry credentials"
+      - "Redeploy"
+    input_context: |
+      ## Cluster State
+      Pods: frontend-new-abc (Pending, ImagePullBackOff), frontend-old-xyz (Running, 0 restarts)
+      Traffic: Serving normally from old pods
+
+      ## Events
+      Failed to pull image "ghcr.io/org/frontend:sha-abc123": 401 Unauthorized
+      Back-off pulling image "ghcr.io/org/frontend:sha-abc123"
+
+      ## Metrics
+      error_rate_5m: 0.001
+      pod_pending_count: 2
